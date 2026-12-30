@@ -32,9 +32,18 @@ export function CelebrationOverlay({ visible }: CelebrationOverlayProps) {
 
           <motion.div
             initial={{ opacity: 0, scale: 0.94, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
+            animate={{
+              opacity: 1,
+              scale: 1,
+              y: 0,
+              x: [0, -5, 5, -3, 3, 0],
+            }}
             exit={{ opacity: 0, scale: 1.03, y: -8 }}
-            transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+            transition={{
+              duration: 0.6,
+              ease: [0.16, 1, 0.3, 1],
+              x: { duration: 0.42, ease: "easeOut" },
+            }}
             className="relative z-20 mx-auto flex max-w-3xl flex-col items-center text-center"
           >
             {/* First message */}
@@ -63,7 +72,7 @@ export function CelebrationOverlay({ visible }: CelebrationOverlayProps) {
               initial={{ opacity: 0, y: 20, scale: 0.92 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ delay: 0.9, duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-              className="mt-4 bg-gradient-to-b from-white via-zinc-100 to-zinc-400 bg-clip-text text-4xl font-bold tracking-tight text-transparent sm:text-6xl md:text-7xl"
+              className="mt-4 bg-gradient-to-b from-white via-zinc-100 to-zinc-400 bg-clip-text text-3xl font-bold tracking-tight text-transparent sm:text-6xl md:text-7xl"
             >
               YOU JUST GOT RICKROLLED!
             </motion.p>

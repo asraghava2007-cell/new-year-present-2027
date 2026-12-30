@@ -9,6 +9,7 @@ const RICKROLL_VIDEO_ID = "dQw4w9WgXcQ";
 
 interface YouTubePrankPlayerProps {
   onPlaybackStarted: () => void;
+  onVideoEnded?: () => void;
 }
 
 let ytApiPromise: Promise<void> | null = null;
@@ -49,11 +50,13 @@ export function loadYouTubeIframeAPI(): Promise<void> {
 
 export function YouTubePrankPlayer({
   onPlaybackStarted,
+  onVideoEnded,
 }: YouTubePrankPlayerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const playerRef = useRef<YTPlayer | null>(null);
   const hasStartedRef = useRef(false);
   const onPlaybackStartedRef = useRef(onPlaybackStarted);
+  const onVideoEndedRef = useRef(onVideoEnded);
   const blockedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const [isReady, setIsReady] = useState(false);
@@ -63,6 +66,10 @@ export function YouTubePrankPlayer({
   useEffect(() => {
     onPlaybackStartedRef.current = onPlaybackStarted;
   }, [onPlaybackStarted]);
+
+  useEffect(() => {
+    onVideoEndedRef.current = onVideoEnded;
+  }, [onVideoEnded]);
 
   const clearBlockedTimer = useCallback(() => {
     if (blockedTimerRef.current) {
@@ -127,6 +134,7 @@ export function YouTubePrankPlayer({
             if (!mounted) return;
             const YTState = window.YT?.PlayerState;
             const playingState = YTState?.PLAYING ?? 1;
+            const endedState = YTState?.ENDED ?? 0;
             const pausedState = YTState?.PAUSED ?? 2;
             const cuedState = YTState?.CUED ?? 5;
             const unstartedState = YTState?.UNSTARTED ?? -1;
@@ -138,6 +146,8 @@ export function YouTubePrankPlayer({
                 hasStartedRef.current = true;
                 onPlaybackStartedRef.current();
               }
+            } else if (event.data === endedState) {
+              onVideoEndedRef.current?.();
             } else if (
               !hasStartedRef.current &&
               (event.data === pausedState ||
