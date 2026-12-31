@@ -4,10 +4,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { ArrowRight, RotateCw, Sparkles } from "lucide-react";
-import {
-  YouTubePrankPlayer,
-  loadYouTubeIframeAPI,
-} from "./YouTubePrankPlayer";
+import { LocalVideoPlayer } from "./LocalVideoPlayer";
 import { CelebrationOverlay } from "./CelebrationOverlay";
 import type { ExperienceScene } from "./three/ExperienceCanvas";
 
@@ -65,15 +62,12 @@ export function PrankExperience() {
   const [countdownValue, setCountdownValue] = useState(3);
   const [showCelebration, setShowCelebration] = useState(false);
   const [hasCelebrated, setHasCelebrated] = useState(false);
-  const [sessionKey, setSessionKey] = useState(0);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [videoError, setVideoError] = useState(false);
 
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const celebrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  // Preload YouTube IFrame API on mount so playback initializes immediately when revealed
-  useEffect(() => {
-    loadYouTubeIframeAPI();
-  }, []);
 
   const clearTimers = useCallback(() => {
     if (celebrationTimerRef.current) {
@@ -120,11 +114,39 @@ export function PrankExperience() {
     };
   }, [scene]);
 
-  // Scene 1 -> Scene 2
+  const startSurprisePlayback = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    setAutoplayBlocked(false);
+    setVideoError(false);
+
+    try {
+      video.muted = false;
+      video.volume = 1;
+      video.currentTime = 0;
+      const playPromise = video.play();
+      if (playPromise !== undefined) {
+        playPromise.catch(() => {
+          setAutoplayBlocked(true);
+        });
+      }
+    } catch {
+      setAutoplayBlocked(true);
+    }
+  }, []);
+
+  // Scene 1 -> Scene 2 (also begins buffering the video immediately)
   const handleEnter2027 = () => {
     if (isTransitioning) return;
     setCountdownValue(3);
     setIsTransitioning(true);
+
+    const video = videoRef.current;
+    if (video && video.readyState === 0) {
+      video.load();
+    }
+
     transitionTimerRef.current = setTimeout(() => {
       setIsTransitioning(false);
       setScene("countdown");
@@ -137,16 +159,41 @@ export function PrankExperience() {
     setIsTransitioning(true);
     setShowCelebration(false);
     setHasCelebrated(false);
-    setSessionKey((prev) => prev + 1);
+    setAutoplayBlocked(false);
+
+    // Unlock HTML5 video playback inside the user gesture before the 1.15s portal fly-through
+    const video = videoRef.current;
+    if (video) {
+      try {
+        video.muted = true;
+        const unlockPromise = video.play();
+        if (unlockPromise !== undefined) {
+          unlockPromise
+            .then(() => {
+              video.pause();
+              video.currentTime = 0;
+            })
+            .catch(() => {});
+        }
+      } catch {
+        // Ignore unlock errors; startSurprisePlayback handles fallback
+      }
+    }
 
     transitionTimerRef.current = setTimeout(() => {
       setIsTransitioning(false);
       setScene("surprise");
+      startSurprisePlayback();
     }, 1150);
   };
 
-  // Triggered strictly when the YouTube IFrame Player API confirms PLAYING state
+  // Triggered strictly when the video confirms playback has started
   const handlePlaybackStarted = useCallback(() => {
+    const video = videoRef.current;
+    // Only trigger celebration when actually in surprise scene and unmuted/visible
+    if (scene !== "surprise" || !video || video.muted) return;
+
+    setAutoplayBlocked(false);
     if (hasCelebrated) return;
     setHasCelebrated(true);
     setShowCelebration(true);
@@ -157,12 +204,16 @@ export function PrankExperience() {
     celebrationTimerRef.current = setTimeout(() => {
       setShowCelebration(false);
     }, CELEBRATION_DURATION_MS);
-  }, [hasCelebrated]);
+  }, [hasCelebrated, scene]);
 
   const handleGoToFinal = useCallback(() => {
     if (celebrationTimerRef.current) {
       clearTimeout(celebrationTimerRef.current);
       celebrationTimerRef.current = null;
+    }
+    const video = videoRef.current;
+    if (video) {
+      video.pause();
     }
     setShowCelebration(false);
     setScene("final");
@@ -174,15 +225,21 @@ export function PrankExperience() {
     setShowCelebration(false);
     setHasCelebrated(false);
     setIsTransitioning(false);
-    setSessionKey((prev) => prev + 1);
     setScene("surprise");
+    startSurprisePlayback();
   };
 
   // Scene 5 (or header): REPLAY EXPERIENCE -> restart from Scene 1
   const handleReplayExperience = () => {
     clearTimers();
+    const video = videoRef.current;
+    if (video) {
+      video.pause();
+      video.currentTime = 0;
+    }
     setShowCelebration(false);
     setHasCelebrated(false);
+    setAutoplayBlocked(false);
     setIsTransitioning(false);
     setCountdownValue(3);
     setScene("universe");
@@ -203,7 +260,7 @@ export function PrankExperience() {
         className="pointer-events-none fixed inset-0 z-[1] bg-[radial-gradient(ellipse_80%_60%_at_50%_50%,transparent_35%,rgba(9,9,11,0.75)_100%)]"
       />
 
-      {/* Full-screen New Year Celebration Overlay (triggered on YT PLAYING state) */}
+      {/* Full-screen New Year Celebration Overlay (triggered on playback start) */}
       <CelebrationOverlay visible={showCelebration} />
 
       {/* Minimal Top Navigation */}
@@ -228,6 +285,29 @@ export function PrankExperience() {
 
       {/* Main Stage */}
       <main className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 py-8 sm:px-8">
+        {/* Persistent preloaded video element: preloads offscreen during countdown/portal, shown in Scene 4 */}
+        <div
+          className={
+            scene === "surprise"
+              ? "mx-auto w-full max-w-4xl"
+              : "pointer-events-none fixed -left-[9999px] top-0 h-px w-px opacity-0"
+          }
+        >
+          <LocalVideoPlayer
+            videoRef={videoRef}
+            visible={scene === "surprise"}
+            autoplayBlocked={autoplayBlocked}
+            hasError={videoError}
+            onManualPlay={startSurprisePlayback}
+            onPlaying={handlePlaybackStarted}
+            onEnded={handleGoToFinal}
+            onError={() => {
+              setVideoError(true);
+              setAutoplayBlocked(true);
+            }}
+          />
+        </div>
+
         <AnimatePresence mode="wait">
           {/* SCENE 1: THE 2027 UNIVERSE */}
           {scene === "universe" && (
@@ -314,40 +394,27 @@ export function PrankExperience() {
             </motion.section>
           )}
 
-          {/* SCENE 4: THE SURPRISE (RICKROLL) */}
+          {/* SCENE 4: CONTINUE ACTION BELOW PRELOADED VIDEO */}
           {scene === "surprise" && (
             <motion.section
-              key="scene-surprise"
-              initial={{ opacity: 0, scale: 0.92 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, y: -16 }}
-              transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
-              className="mx-auto flex w-full max-w-4xl flex-col items-center"
+              key="scene-surprise-controls"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -12 }}
+              transition={{ delay: 0.35, duration: 0.5 }}
+              className="mx-auto mt-7 flex w-full max-w-4xl flex-col items-center text-center"
             >
-              <YouTubePrankPlayer
-                key={sessionKey}
-                onPlaybackStarted={handlePlaybackStarted}
-                onVideoEnded={handleGoToFinal}
-              />
-
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.4, duration: 0.5 }}
-                className="mt-7 flex flex-col items-center gap-4 text-center"
+              <button
+                type="button"
+                onClick={handleGoToFinal}
+                className="group inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-6 py-2.5 text-xs font-medium tracking-[0.14em] text-zinc-300 transition-colors hover:border-white/30 hover:bg-white/[0.1] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]"
               >
-                <button
-                  type="button"
-                  onClick={handleGoToFinal}
-                  className="group inline-flex cursor-pointer items-center gap-2 rounded-full border border-white/15 bg-white/[0.04] px-6 py-2.5 text-xs font-medium tracking-[0.14em] text-zinc-300 transition-colors hover:border-white/30 hover:bg-white/[0.1] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]"
-                >
-                  <span>CONTINUE</span>
-                  <ArrowRight
-                    className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-1"
-                    aria-hidden="true"
-                  />
-                </button>
-              </motion.div>
+                <span>CONTINUE</span>
+                <ArrowRight
+                  className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-1"
+                  aria-hidden="true"
+                />
+              </button>
             </motion.section>
           )}
 
