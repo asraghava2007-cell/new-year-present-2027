@@ -66,6 +66,7 @@ export function PrankExperience() {
   const [videoError, setVideoError] = useState(false);
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const isRevealedRef = useRef(false);
   const celebrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const transitionTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -136,14 +137,14 @@ export function PrankExperience() {
     }
   }, []);
 
-  // Scene 1 -> Scene 2 (also begins buffering the video immediately)
+  // Scene 1 -> Scene 2 (also begins buffering the video if not already loading)
   const handleEnter2027 = () => {
     if (isTransitioning) return;
     setCountdownValue(3);
     setIsTransitioning(true);
 
     const video = videoRef.current;
-    if (video && video.readyState === 0) {
+    if (video && video.networkState === HTMLMediaElement.NETWORK_EMPTY) {
       video.load();
     }
 
@@ -160,6 +161,7 @@ export function PrankExperience() {
     setShowCelebration(false);
     setHasCelebrated(false);
     setAutoplayBlocked(false);
+    isRevealedRef.current = false;
 
     // Unlock HTML5 video playback inside the user gesture before the 1.15s portal fly-through
     const video = videoRef.current;
@@ -170,8 +172,10 @@ export function PrankExperience() {
         if (unlockPromise !== undefined) {
           unlockPromise
             .then(() => {
-              video.pause();
-              video.currentTime = 0;
+              if (!isRevealedRef.current) {
+                video.pause();
+                video.currentTime = 0;
+              }
             })
             .catch(() => {});
         }
@@ -181,6 +185,7 @@ export function PrankExperience() {
     }
 
     transitionTimerRef.current = setTimeout(() => {
+      isRevealedRef.current = true;
       setIsTransitioning(false);
       setScene("surprise");
       startSurprisePlayback();
